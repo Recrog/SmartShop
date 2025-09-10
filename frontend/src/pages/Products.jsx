@@ -17,7 +17,19 @@ function Products() {
   const [storeUrl, setStoreUrl] = useState("");
   const [storePrice, setStorePrice] = useState("");
 
+  //  Scrape sonucu gelen ürünler
+  const [scraped, setScraped] = useState([]);
+
   const token = localStorage.getItem("token");
+
+  const handleScrape = async () => {
+    if (!newName) return;
+    const res = await fetch(`http://localhost:5000/scrape?name=${encodeURIComponent(newName)}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const data = await res.json();
+    setScraped(data);
+  };
 
   useEffect(() => {
     if (!token) return;
@@ -173,6 +185,20 @@ function Products() {
           <input value={newDefaultStore} onChange={(e)=>setNewDefaultStore(e.target.value)} className="border p-2 rounded" placeholder="Varsayılan mağaza (isteğe bağlı)" />
           <button className="bg-blue-600 text-white py-2 rounded">Ürünü Ekle</button>
         </form>
+        {/* 🔥 Buraya ekle */}
+        <button
+          onClick={handleScrape}
+          className="bg-purple-600 text-white py-2 px-4 rounded mt-3"
+        >
+          Fiyatları Tara
+        </button>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 mt-4">
+          {scraped.map((item, idx) => (
+            <ScraperCard key={idx} item={item} />
+          ))}
+        </div>
+           
       </div>
 
       {/* Ürün kartları */}
@@ -199,16 +225,109 @@ function Products() {
                   )}
                 </div>
               </div>
+              {/* Sil ve Düzenle butonları - BURAYA EKLENDİ */}
+              <div className="flex gap-2 mt-2">
+                <button
+                  onClick={async () => {
+                    if (!window.confirm("Ürünü silmek istediğine emin misin?")) return;
+                    const res = await fetch(`http://localhost:5000/products/${p.id}`, {
+                      method: "DELETE",
+                      headers: { Authorization: `Bearer ${token}` },
+                    });
+                    if (res.ok) {
+                      setProducts(products.filter(prod => prod.id !== p.id));
+                    } else {
+                      alert("Ürün silinemedi");
+                    }
+                  }}
+                  className="bg-red-500 text-white px-2 py-1 rounded text-sm"
+                >
+                  Sil
+                </button>
+                <button
+                  onClick={() => {
+                    const yeniAd = prompt("Yeni ürün adı:", p.name);
+                    if (!yeniAd) return;
+                    fetch(`http://localhost:5000/products/${p.id}`, {
+                      method: "PUT",
+                      headers: {
+                        "Content-Type": "application/json",
+                        Authorization: `Bearer ${token}`,
+                      },
+                      body: JSON.stringify({ name: yeniAd }),
+                    })
+                      .then(res => res.json())
+                      .then(data => {
+                        setProducts(products.map(prod => prod.id === p.id ? data : prod));
+                      })
+                      .catch(() => alert("Ürün güncellenemedi"));
+                  }}
+                  className="bg-yellow-500 text-white px-2 py-1 rounded text-sm"
+                >
+                  Düzenle
+                </button>
+              </div>
 
               <details className="mt-3">
                 <summary className="text-sm cursor-pointer">Tüm fiyatlar / geçmiş</summary>
                 <ul className="mt-2 space-y-2">
                   {prices.filter(pp => pp.product && Number(pp.product.id) === Number(p.id)).map(pp => (
-                    <li key={pp.id} className="text-sm">
-                      <strong>{pp.storeName}</strong>: {Number(pp.price).toFixed(2)} ₺
-                      {pp.url ? <a className="ml-2 text-blue-600 underline" href={pp.url} target="_blank" rel="noreferrer">link</a> : null}
-                      <div className="text-xs text-gray-500">güncellendi: {new Date(pp.checkedAt).toLocaleString()}</div>
+                    <li key={pp.id} className="text-sm flex justify-between items-center">
+                      <div>
+                        <strong>{pp.storeName}</strong>: {Number(pp.price).toFixed(2)} ₺
+                        {pp.url ? (
+                          <a className="ml-2 text-blue-600 underline" href={pp.url} target="_blank" rel="noreferrer">
+                            link
+                          </a>
+                        ) : null}
+                        <div className="text-xs text-gray-500">
+                          güncellendi: {new Date(pp.checkedAt).toLocaleString()}
+                        </div>
+                      </div>
+                      <div className="flex gap-2">
+                        <button
+                          onClick={async () => {
+                            const yeniFiyat = prompt("Yeni fiyat:", pp.price);
+                            if (!yeniFiyat) return;
+                            const res = await fetch(`http://localhost:5000/prices/${pp.id}`, {
+                              method: "PUT",
+                              headers: {
+                                "Content-Type": "application/json",
+                                Authorization: `Bearer ${token}`,
+                              },
+                              body: JSON.stringify({ price: parseFloat(yeniFiyat) }),
+                            });
+                            if (res.ok) {
+                              const updated = await res.json();
+                              setPrices(prices.map(pr => pr.id === pp.id ? updated : pr));
+                            } else {
+                              alert("Fiyat güncellenemedi");
+                            }
+                          }}
+                          className="bg-yellow-500 text-white px-2 py-1 rounded text-xs"
+                        >
+                          Düzenle
+                        </button>
+                        <button
+                          onClick={async () => {
+                            if (!window.confirm("Fiyatı silmek istediğine emin misin?")) return;
+                            const res = await fetch(`http://localhost:5000/prices/${pp.id}`, {
+                              method: "DELETE",
+                              headers: { Authorization: `Bearer ${token}` },
+                            });
+                            if (res.ok) {
+                              setPrices(prices.filter(pr => pr.id !== pp.id));
+                            } else {
+                              alert("Fiyat silinemedi");
+                            }
+                          }}
+                          className="bg-red-500 text-white px-2 py-1 rounded text-xs"
+                        >
+                          Sil
+                        </button>
+                      </div>
                     </li>
+
                   ))}
                   {prices.filter(pp => pp.product && Number(pp.product.id) === Number(p.id)).length === 0 && (
                     <li className="text-sm text-gray-500">Bu ürüne ait fiyat yok.</li>
@@ -220,7 +339,7 @@ function Products() {
         })}
       </div>
 
-      {/* Fiyat ekleme formu */}
+      {/* Fiyat ekleme formu */}  
       <div className="mb-8 border p-4 rounded">
         <h2 className="font-semibold mb-2">Bir ürüne fiyat ekle</h2>
         <form onSubmit={handleAddPrice} className="flex flex-col gap-2">

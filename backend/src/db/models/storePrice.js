@@ -8,7 +8,9 @@ const StorePrice = sequelize.define('StorePrice', {
   storeName: { type: DataTypes.STRING, allowNull: false }, // Migros, A101, vs.
   url: { type: DataTypes.STRING, allowNull: true },
   price: { type: DataTypes.FLOAT, allowNull: false },
-  checkedAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW }
+  image: { type: DataTypes.STRING, allowNull: true },   // 🔥 görsel URL
+  checkedAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
+  rating: { type: DataTypes.FLOAT, allowNull: true }
 });
 
 // ilişki (her fiyat bir ürüne ait)

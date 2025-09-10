@@ -1,7 +1,7 @@
 // backend/src/controllers/productController.js
 const Product = require('../db/models/product');
 const StorePrice = require('../db/models/storePrice');
-const { scrapePrices } = require('../scrapers/exampleScrapper');
+const { scrapeAll } = require('../scrapers');
 
 async function createProduct(req, res) {
   try {
@@ -18,14 +18,17 @@ async function createProduct(req, res) {
       UserId: userId
     });
 
-    // 🔥 Scraper çalıştır (arka planda fiyat ekle)
-    scrapePrices(name).then(async (prices) => {
+    // 🔥 Scraper entegrasyonu (arka planda çalışır)
+    scrapeAll(name).then(async (prices) => {
       for (const p of prices) {
         await StorePrice.create({
           ProductId: product.id,
           storeName: p.storeName,
           url: p.url,
           price: p.price,
+          // görsel varsa kaydet
+          image: p.image || null,
+          rating: p.rating || null
         });
       }
       console.log(`Scraper ${name} için ${prices.length} fiyat ekledi`);

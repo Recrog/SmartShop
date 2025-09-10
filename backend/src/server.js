@@ -3,6 +3,8 @@ const cors = require('cors');
 const sequelize = require('./db/index');
 const User = require('./db/models/user');
 const Product = require('./db/models/product');
+const scrapeRoutes = require("./routes/scrape");
+//const cron = require("node-cron");
 require('dotenv').config();
 
 
@@ -22,6 +24,9 @@ app.get('/ping', (req, res) => res.json({ ok: true }));
 
 // Auth routes
 app.use('/auth', authRoutes);
+
+// Scrape routes
+app.use("/scrape", scrapeRoutes);
 
 // Product routes
 app.use("/products", productRoutes);
