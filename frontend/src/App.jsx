@@ -1,72 +1,115 @@
 import React from "react";
-import { BrowserRouter as Router, Routes, Route, Link } from "react-router-dom";
+import { BrowserRouter as Router, Routes, Route } from "react-router-dom";
 
 // Pages
 import Register from "./pages/Register";
 import Login from "./pages/Login";
 import Products from "./pages/Products";
 import Profile from "./pages/Profile";
+import Search from "./pages/Search";
 
 // Components
 import Navbar from "./components/Navbar";
 import ProtectedRoute from "./components/ProtectedRoute";
 
-// Basit ana sayfa
-function Home() {
-  return (
-    <div className="p-6">
-      <h1 className="text-2xl font-bold mb-2">SmartShop</h1>
-      <p className="mb-4">Akıllı Alışveriş Listesi & Fiyat Takipçisi</p>
-      <div className="space-x-3">
-        <Link className="underline text-blue-600" to="/register">
-          Kayıt Ol
-        </Link>
-        <Link className="underline text-green-600" to="/login">
-          Giriş Yap
-        </Link>
-        <Link className="underline" to="/products">
-          Ürünlerim
-        </Link>
-        <Link className="underline" to="/profile">
-          Profilim
-        </Link>
-      </div>
-    </div>
-  );
-}
+// Styles
+import "./App.css";
 
 export default function App() {
   return (
     <Router>
-      <Navbar />
-      <Routes>
-        <Route path="/" element={<Home />} />
+      <div id="root">
+        <Navbar />
+        <main>
+          <Routes>
+            {/* Ana sayfa - Arama sayfası (herkese açık) */}
+            <Route path="/" element={<Search />} />
 
-        {/* herkese açık */}
-        <Route path="/register" element={<Register />} />
-        <Route path="/login" element={<Login />} />
+            {/* Kimlik doğrulama sayfaları */}
+            <Route path="/register" element={<Register />} />
+            <Route path="/login" element={<Login />} />
 
-        {/* korumalı */}
-        <Route
-          path="/products"
-          element={
-            <ProtectedRoute>
-              <Products />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/profile"
-          element={
-            <ProtectedRoute>
-              <Profile />
-            </ProtectedRoute>
-          }
-        />
+            {/* Korumalı sayfalar */}
+            <Route
+              path="/sepetim"
+              element={
+                <ProtectedRoute>
+                  <Products />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/products"
+              element={
+                <ProtectedRoute>
+                  <Products />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/profile"
+              element={
+                <ProtectedRoute>
+                  <Profile />
+                </ProtectedRoute>
+              }
+            />
 
-        {/* 404 */}
-        <Route path="*" element={<div className="p-6">Sayfa bulunamadı.</div>} />
-      </Routes>
+            {/* 404 Sayfa Bulunamadı */}
+            <Route path="*" element={<NotFoundPage />} />
+          </Routes>
+        </main>
+      </div>
     </Router>
+  );
+}
+
+// 404 Sayfası Komponenti
+function NotFoundPage() {
+  return (
+    <div className="page-container">
+      <div className="page-content">
+        <div className="empty-state">
+          <div className="empty-state-icon">🔍</div>
+          <h1 className="empty-state-title">
+            Sayfa Bulunamadı
+          </h1>
+          <p className="empty-state-description">
+            Aradığınız sayfa mevcut değil veya taşınmış olabilir.
+          </p>
+          <div style={{ marginTop: '2rem' }}>
+            <a 
+              href="/" 
+              className="btn-primary"
+              style={{
+                textDecoration: 'none',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.5rem',
+                padding: '0.75rem 1.5rem'
+              }}
+            >
+              <span>🏠</span>
+              Ana Sayfaya Dön
+            </a>
+          </div>
+        </div>
+      </div>
+
+      {/* Background decoration */}
+      <div style={{
+        position: 'fixed',
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        zIndex: -1,
+        background: `
+          radial-gradient(circle at 20% 50%, rgba(37, 99, 235, 0.05) 0%, transparent 50%),
+          radial-gradient(circle at 80% 20%, rgba(30, 64, 175, 0.05) 0%, transparent 50%),
+          radial-gradient(circle at 40% 80%, rgba(96, 165, 250, 0.05) 0%, transparent 50%)
+        `
+      }} />
+    </div>
   );
 }

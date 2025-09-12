@@ -5,10 +5,25 @@ const { scrapeAll } = require('../scrapers');
 
 async function createProduct(req, res) {
   try {
+    console.log("🔍 Debug - createProduct called");
+    console.log("🔍 Debug - req.user:", req.user);
+    console.log("🔍 Debug - req.body:", req.body);
+    
     const userId = req.user.id;
     const { name, defaultPrice, defaultStore, barcode } = req.body;
 
-    if (!name) return res.status(400).json({ message: "Ürün adı gerekli" });
+    if (!name) {
+      console.log("❌ Debug - Ürün adı eksik");
+      return res.status(400).json({ message: "Ürün adı gerekli" });
+    }
+
+    console.log("🔍 Debug - Creating product with:", {
+      name,
+      defaultPrice: defaultPrice != null ? parseFloat(defaultPrice) : null,
+      defaultStore: defaultStore || null,
+      barcode: barcode || null,
+      UserId: userId
+    });
 
     const product = await Product.create({
       name,
@@ -18,21 +33,11 @@ async function createProduct(req, res) {
       UserId: userId
     });
 
-    // 🔥 Scraper entegrasyonu (arka planda çalışır)
-    scrapeAll(name).then(async (prices) => {
-      for (const p of prices) {
-        await StorePrice.create({
-          ProductId: product.id,
-          storeName: p.storeName,
-          url: p.url,
-          price: p.price,
-          // görsel varsa kaydet
-          image: p.image || null,
-          rating: p.rating || null
-        });
-      }
-      console.log(`Scraper ${name} için ${prices.length} fiyat ekledi`);
-    });
+    console.log("✅ Debug - Product created:", product);
+
+    // NOT: Arka plan scraper devre dışı - frontend'ten gelen fiyatları kullanıyoruz
+    // Bu sayede veri karışması önlenir
+    console.log("ℹ️ Background scraper disabled - using frontend prices");
 
     res.status(201).json(product);
   } catch (err) {
@@ -44,10 +49,13 @@ async function createProduct(req, res) {
 async function getProducts(req, res) {
   try {
     const userId = req.user.id;
+
     const products = await Product.findAll({
       where: { UserId: userId },
-      order: [['createdAt', 'DESC']]
+      order: [['createdAt', 'DESC']],
+      include: [StorePrice],
     });
+    
     res.json(products);
   } catch (err) {
     console.error(err);
@@ -83,18 +91,46 @@ async function deleteProduct(req, res) {
   try {
     const userId = req.user.id;
     const { id } = req.params;
+    
+    console.log("🗑️ Debug - deleteProduct called for ID:", id, "by user:", userId);
+    
     const product = await Product.findByPk(id);
 
-    if (!product) return res.status(404).json({ message: "Ürün bulunamadı" });
-    if (product.UserId !== userId) return res.status(403).json({ message: "Yetkisiz" });
+    if (!product) {
+      console.log("❌ Debug - Product not found:", id);
+      return res.status(404).json({ message: "Ürün bulunamadı" });
+    }
+    
+    if (product.UserId !== userId) {
+      console.log("❌ Debug - Unauthorized access. Product owner:", product.UserId, "Request user:", userId);
+      return res.status(403).json({ message: "Bu ürünü silme yetkiniz yok" });
+    }
 
+    // Önce ilişkili fiyatları sil
+    await StorePrice.destroy({
+      where: { ProductId: id }
+    });
+    
+    console.log("🗑️ Debug - Associated prices deleted for product:", id);
+
+    // Sonra ürünü sil
     await product.destroy();
-    res.json({ message: "Ürün silindi" });
+    
+    console.log("✅ Debug - Product deleted successfully:", id);
+
+    res.json({ 
+      message: "Ürün başarıyla silindi",
+      deletedProduct: {
+        id: product.id,
+        name: product.name
+      }
+    });
   } catch (err) {
-    console.error(err);
+    console.error("❌ Debug - Delete product error:", err);
     res.status(500).json({ message: "Ürün silinemedi", error: err.message });
   }
 }
+
 
 
 module.exports = { createProduct, getProducts, deleteProduct, updateProduct };

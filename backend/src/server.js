@@ -6,6 +6,7 @@ const Product = require('./db/models/product');
 const scrapeRoutes = require("./routes/scrape");
 //const cron = require("node-cron");
 require('dotenv').config();
+const scrapeDebugRoutes = require('./routes/scrapeDebug');
 
 
 const authRoutes = require('./routes/auth');
@@ -17,6 +18,7 @@ const app = express();
 app.use(cors());
 app.use(express.json());
 
+app.use('/scrape-debug', scrapeDebugRoutes);
 
 // Sağlık kontrolü
 app.get('/ping', (req, res) => res.json({ ok: true }));

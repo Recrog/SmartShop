@@ -1,104 +1,4 @@
-Akıllı Alışveriş Listesi & Fiyat Takipçisi (Full-Stack Web App+ Mobil App) 
-Proje Fikri: Kullanıcıların alışveriş listesi oluşturabileceği, ürünlerin fiyatlarını çeşitli 
-marketlerden otomatik olarak takip edebileceği ve en uygun toplam tutarı hesaplayabileceği
-bir web uygulaması. ve sonra mobil desteği 
-Neden Staj Projesi Olarak İyi? Gerçek hayat problemi çözer. 
-Full-stack (hem ön yüz hem arka yüz) becerilerini gösterir. 
-Veritabanı kullanımı, API entegrasyonu gibi kritik konuları içerir. 
-Kullanabileceğin Teknolojiler: Frontend: React.js veya Vue.js Backend: Node.js (Express) Veritabanı: PostgreSQL
-veya Diğer: Bir web kazıma (web scraping) kütüphanesi  Puppeteer), 
 
-Uygulama belirli sitelerden bilgi çeker , kullanıcı giriş yapar, istediği ürünün ismini yazar,
-yazılan ürünün en ucuz 3 hali görselli şekilde önüne çıkar şu siteden şu kadara vb, Bunu 
-katagorilerede ayırabiliriz, Cimri tarzında bir proje kısacası
-
-smart-shop/
-│
-├── backend/
-│ ├── src/
-│ │ ├── controllers/
-│ │ │ ├── authController.js
-│ │ │ └── productController.js
-│ │ │
-│ │ ├── db/
-│ │ │ ├── models/
-│ │ │ │ ├── user.js
-│ │ │ │ └── product.js
-│ │ │ └── index.js
-│ │ │
-│ │ ├── middleware/
-│ │ │ └── authMiddleware.js
-│ │ │
-│ │ ├── routes/
-│ │ │ ├── auth.js
-│ │ │ └── products.js
-│ │ │
-│ │ ├── utils/
-│ │ │ ├── jwt.js
-│ │ │ └── scraper.js ← fiyat scraping logic
-│ │ │
-│ │ ├── server.js
-│ │ └── config.js
-│ │
-│ ├── package.json
-│ └── .env
-│
-├── frontend/
-│ ├── src/
-│ │ ├── components/
-│ │ │ ├── Navbar.jsx
-│ │ │ └── ProductCard.jsx
-│ │ │
-│ │ ├── pages/
-│ │ │ ├── Home.jsx
-│ │ │ ├── Login.jsx
-│ │ │ ├── Register.jsx
-│ │ │ └── Profile.jsx
-│ │ │
-│ │ ├── context/
-│ │ │ └── AuthContext.jsx
-│ │ │
-│ │ ├── services/
-│ │ │ └── api.js ← axios instance
-│ │ │
-│ │ ├── App.jsx
-│ │ └── main.jsx
-│ │
-│ ├── package.json
-│ └── vite.config.js
-│
-└── README.md
-
-🔑 Özellikler
-Backend
-
-Auth (JWT + bcrypt) → /auth/register, /auth/login
-
-Ürün ekleme & listeleme → /products
-
-Scraper: Kullanıcı ürün adı girince otomatik en ucuz fiyatı bulup DB’ye kaydeder.
-
-Middleware: authMiddleware.js token kontrolü
-
-Frontend
-
-React + Vite
-
-Sayfalar: Home, Login, Register, Profile
-
-AuthContext ile giriş/çıkış durumu yönetimi
-
-Protected route (login gerektiren sayfalar)
-
-Ürün ekleme formu (kullanıcı ürün adı girer → backend scraper çalışır)
-
-Listeleme (kullanıcının ürünleri + en ucuz fiyat)
-
-Ortak
-
-PostgreSQL (Sequelize ORM)
-
-Mobil için Expo (ileride aynı backend’i kullanacak)
 
 ================================================================================
 FILE: C:/Users/ozenc/Desktop/smart-shop\backend\src\server.js
@@ -109,7 +9,10 @@ const cors = require('cors');
 const sequelize = require('./db/index');
 const User = require('./db/models/user');
 const Product = require('./db/models/product');
+const scrapeRoutes = require("./routes/scrape");
+//const cron = require("node-cron");
 require('dotenv').config();
+const scrapeDebugRoutes = require('./routes/scrapeDebug');
 
 
 const authRoutes = require('./routes/auth');
@@ -121,6 +24,7 @@ const app = express();
 app.use(cors());
 app.use(express.json());
 
+app.use('/scrape-debug', scrapeDebugRoutes);
 
 // Sağlık kontrolü
 app.get('/ping', (req, res) => res.json({ ok: true }));
@@ -128,6 +32,9 @@ app.get('/ping', (req, res) => res.json({ ok: true }));
 
 // Auth routes
 app.use('/auth', authRoutes);
+
+// Scrape routes
+app.use("/scrape", scrapeRoutes);
 
 // Product routes
 app.use("/products", productRoutes);
@@ -283,8 +190,47 @@ async function getPrices(req, res) {
     res.status(500).json({ message: 'Fiyatlar getirilemedi', error: err.message });
   }
 }
+async function updatePrice(req, res) {
+  try {
+    const userId = req.user.id;
+    const { id } = req.params;
+    const { storeName, url, price } = req.body;
 
-module.exports = { addPrice, getPrices };
+    const priceRow = await StorePrice.findByPk(id, { include: Product });
+    if (!priceRow) return res.status(404).json({ message: "Fiyat bulunamadı" });
+    if (priceRow.Product.UserId !== userId) return res.status(403).json({ message: "Yetkisiz" });
+
+    await priceRow.update({
+      storeName: storeName ?? priceRow.storeName,
+      url: url ?? priceRow.url,
+      price: price ?? priceRow.price,
+    });
+
+    res.json(priceRow);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: "Fiyat güncellenemedi", error: err.message });
+  }
+}
+
+async function deletePrice(req, res) {
+  try {
+    const userId = req.user.id;
+    const { id } = req.params;
+
+    const priceRow = await StorePrice.findByPk(id, { include: Product });
+    if (!priceRow) return res.status(404).json({ message: "Fiyat bulunamadı" });
+    if (priceRow.Product.UserId !== userId) return res.status(403).json({ message: "Yetkisiz" });
+
+    await priceRow.destroy();
+    res.json({ message: "Fiyat silindi" });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: "Fiyat silinemedi", error: err.message });
+  }
+}
+
+module.exports = { addPrice, getPrices, updatePrice, deletePrice };
 
 
 ================================================================================
@@ -293,6 +239,8 @@ FILE: C:/Users/ozenc/Desktop/smart-shop\backend\src\controllers\productControlle
 
 // backend/src/controllers/productController.js
 const Product = require('../db/models/product');
+const StorePrice = require('../db/models/storePrice');
+const { scrapeAll } = require('../scrapers');
 
 async function createProduct(req, res) {
   try {
@@ -309,6 +257,22 @@ async function createProduct(req, res) {
       UserId: userId
     });
 
+    // 🔥 Scraper entegrasyonu (arka planda çalışır)
+    scrapeAll(name).then(async (prices) => {
+      for (const p of prices) {
+        await StorePrice.create({
+          ProductId: product.id,
+          storeName: p.storeName,
+          url: p.url,
+          price: p.price,
+          // görsel varsa kaydet
+          image: p.image || null,
+          rating: p.rating || null
+        });
+      }
+      console.log(`Scraper ${name} için ${prices.length} fiyat ekledi`);
+    });
+
     res.status(201).json(product);
   } catch (err) {
     console.error(err);
@@ -319,10 +283,13 @@ async function createProduct(req, res) {
 async function getProducts(req, res) {
   try {
     const userId = req.user.id;
+
     const products = await Product.findAll({
       where: { UserId: userId },
-      order: [['createdAt', 'DESC']]
+      order: [['createdAt', 'DESC']],
+      include: [StorePrice],
     });
+    
     res.json(products);
   } catch (err) {
     console.error(err);
@@ -330,7 +297,49 @@ async function getProducts(req, res) {
   }
 }
 
-module.exports = { createProduct, getProducts };
+async function updateProduct(req, res) {
+  try {
+    const userId = req.user.id;
+    const { id } = req.params;
+    const product = await Product.findByPk(id);
+
+    if (!product) return res.status(404).json({ message: "Ürün bulunamadı" });
+    if (product.UserId !== userId) return res.status(403).json({ message: "Yetkisiz" });
+
+    const { name, defaultPrice, defaultStore, barcode } = req.body;
+    await product.update({
+      name: name || product.name,
+      defaultPrice: defaultPrice ?? product.defaultPrice,
+      defaultStore: defaultStore ?? product.defaultStore,
+      barcode: barcode ?? product.barcode
+    });
+
+    res.json(product);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: "Ürün güncellenemedi", error: err.message });
+  }
+}
+
+async function deleteProduct(req, res) {
+  try {
+    const userId = req.user.id;
+    const { id } = req.params;
+    const product = await Product.findByPk(id);
+
+    if (!product) return res.status(404).json({ message: "Ürün bulunamadı" });
+    if (product.UserId !== userId) return res.status(403).json({ message: "Yetkisiz" });
+
+    await product.destroy();
+    res.json({ message: "Ürün silindi" });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: "Ürün silinemedi", error: err.message });
+  }
+}
+
+
+module.exports = { createProduct, getProducts, deleteProduct, updateProduct };
 
 
 ================================================================================
@@ -390,7 +399,9 @@ const StorePrice = sequelize.define('StorePrice', {
   storeName: { type: DataTypes.STRING, allowNull: false }, // Migros, A101, vs.
   url: { type: DataTypes.STRING, allowNull: true },
   price: { type: DataTypes.FLOAT, allowNull: false },
-  checkedAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW }
+  image: { type: DataTypes.STRING, allowNull: true },   // 🔥 görsel URL
+  checkedAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
+  rating: { type: DataTypes.FLOAT, allowNull: true }
 });
 
 // ilişki (her fiyat bir ürüne ait)
@@ -477,16 +488,18 @@ module.exports = router;
 FILE: C:/Users/ozenc/Desktop/smart-shop\backend\src\routes\prices.js
 ================================================================================
 
-// backend/src/routes/prices.js
 const express = require('express');
 const router = express.Router();
 const authMiddleware = require('../middleware/authMiddleware');
-const { addPrice, getPrices } = require('../controllers/priceController');
+const { addPrice, getPrices, updatePrice, deletePrice } = require('../controllers/priceController');
 
 router.post('/', authMiddleware, addPrice);
 router.get('/', authMiddleware, getPrices);
+router.put('/:id', authMiddleware, updatePrice);   // 🔥 fiyat güncelleme
+router.delete('/:id', authMiddleware, deletePrice); // 🔥 fiyat silme
 
 module.exports = router;
+
 
 
 ================================================================================
@@ -497,7 +510,7 @@ FILE: C:/Users/ozenc/Desktop/smart-shop\backend\src\routes\products.js
 const express = require('express');
 const router = express.Router();
 const authMiddleware = require('../middleware/authMiddleware');
-const { createProduct, getProducts } = require('../controllers/productController');
+const { createProduct, getProducts , deleteProduct, updateProduct } = require('../controllers/productController');
 
 // create product (auth required)
 router.post('/', authMiddleware, createProduct);
@@ -505,13 +518,449 @@ router.post('/', authMiddleware, createProduct);
 // list products for current user
 router.get('/', authMiddleware, getProducts);
 
+router.put('/:id', authMiddleware, updateProduct);   // update
+router.delete('/:id', authMiddleware, deleteProduct); // delete
+
 module.exports = router;
 
 
 
+
+
 ================================================================================
-FILE: C:/Users/ozenc/Desktop/smart-shop\backend\src\scrapers\exampleScrapper.js
+FILE: C:/Users/ozenc/Desktop/smart-shop\backend\src\routes\scrape.js
 ================================================================================
+
+const express = require("express");
+const router = express.Router();
+const authMiddleware = require("../middleware/authMiddleware");
+const { scrapeAll } = require("../scrapers");
+
+router.get("/", authMiddleware, async (req, res) => {
+  try {
+    const { name } = req.query;
+    if (!name) return res.status(400).json({ message: "Ürün adı gerekli" });
+
+    const results = await scrapeAll(name);
+    res.json(results);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: "Scraper hata", error: err.message });
+  }
+});
+
+module.exports = router;
+
+
+================================================================================
+FILE: C:/Users/ozenc/Desktop/smart-shop\backend\src\routes\scrapeDebug.js
+================================================================================
+
+// backend/src/routes/scrapeDebug.js
+const express = require("express");
+const router = express.Router();
+const authMiddleware = require("../middleware/authMiddleware");
+const puppeteer = require("puppeteer");
+
+router.get("/", authMiddleware, async (req, res) => {
+  const { name, site = "trendyol", waitForSelector, headless = "true", timeout = 30000 } = req.query;
+  if (!name) return res.status(400).json({ message: "name query param gerekli (ör: ?name=siyah%20bardak)" });
+
+  let browser;
+  try {
+    browser = await puppeteer.launch({
+      headless: headless === "true", // debug için headless=false kullanabilirsin
+      args: ["--no-sandbox", "--disable-setuid-sandbox"],
+      defaultViewport: { width: 1200, height: 900 },
+    });
+
+    const page = await browser.newPage();
+    // daha gerçekçi user-agent, bazı siteler botu engelleyebilir
+    await page.setUserAgent(
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+    );
+
+    // site bazlı URL oluştur (şimdilik trendyol destekli; istersen burada diğerleri de tanımla)
+    let url;
+    if (site === "trendyol") {
+      url = `https://www.trendyol.com/sr?q=${encodeURIComponent(name)}`;
+    } else {
+      // diğer siteler için ekleyebilirsin
+      return res.status(400).json({ message: "site param unknown. şimdilik only 'trendyol' destekleniyor" });
+    }
+
+    await page.goto(url, { waitUntil: "networkidle2", timeout: Number(timeout) });
+
+    // opsiyonel: belirli bir selector bekle (önemli: ürün liste selector'ı)
+    if (waitForSelector) {
+      try {
+        await page.waitForSelector(waitForSelector, { timeout: 8000 });
+      } catch (e) {
+        // bekleme başarısızsa devam edeceğiz ama bunu response'ta belirteceğiz
+      }
+    }
+
+    // sayfanın o anki render edilmiş HTML'i
+    const html = await page.content();
+
+    // ekran görüntüsü (base64)
+    const screenshotBuffer = await page.screenshot({ fullPage: true });
+    const screenshot = screenshotBuffer.toString("base64");
+
+    // ayrıca page'de belirli selector'lar üzerinden JSON döndürmek istersen:
+    // örn: ürün kartlarının outerHTML'lerini almak
+    let items = [];
+    try {
+      items = await page.$$eval(".prdct-cntnr-wrppr .p-card-wrppr", (nodes) =>
+        nodes.slice(0, 10).map((n) => n.outerHTML)
+      );
+    } catch (e) {
+      items = [];
+    }
+
+    await page.close();
+    await browser.close();
+
+    return res.json({
+      ok: true,
+      url,
+      meta: {
+        site,
+        waitedFor: !!waitForSelector,
+      },
+      itemsCount: items.length,
+      itemsSample: items.slice(0, 5), // küçük örnek
+      html, // tam render edilmiş HTML
+      screenshot, // base64 png — Postman veya data URL ile görebilirsin
+    });
+  } catch (err) {
+    console.error("scrape-debug error:", err);
+    try { if (browser && !browser.isConnected()) await browser.close(); } catch(_) {}
+    return res.status(500).json({ ok: false, message: "scrape-debug hata", error: String(err) });
+  }
+});
+
+module.exports = router;
+
+
+================================================================================
+FILE: C:/Users/ozenc/Desktop/smart-shop\backend\src\scrapers\a101.js
+================================================================================
+
+async function scrapeA101(productName, browser) {
+  const page = await browser.newPage();
+  const results = [];
+
+  try {
+    const searchUrl = `https://www.a101.com.tr/list/?search_text=${encodeURIComponent(productName)}`;
+    await page.goto(searchUrl, { waitUntil: "domcontentloaded" });
+
+    const products = await page.$$eval(".product-card", (items) =>
+      items.slice(0, 5).map((el) => {
+        const title = el.querySelector(".name")?.innerText;
+        const price = el.querySelector(".current")?.innerText
+          ?.replace(/[^\d,]/g, "")
+          .replace(",", ".");
+        const url = el.querySelector("a")?.href;
+        const rating = el.querySelector(".rating")?.innerText || null;
+        const img = el.querySelector("img")?.src;
+
+        return {
+          title,
+          price: price ? parseFloat(price) : null,
+          rating: rating ? parseFloat(rating) : null,
+          image : img || null,
+          url,
+          storeName: "A101",
+        };
+      })
+    );
+
+    results.push(...products.filter((p) => p.price));
+  } catch (err) {
+    console.error("A101 scraper hata:", err.message);
+  } finally {
+    await page.close();
+  }
+
+  return results;
+}
+
+module.exports = { scrapeA101 };
+
+
+================================================================================
+FILE: C:/Users/ozenc/Desktop/smart-shop\backend\src\scrapers\carrefour.js
+================================================================================
+
+async function scrapeCarrefour(productName, browser) {
+  const page = await browser.newPage();
+  const results = [];
+
+  try {
+    const searchUrl = `https://www.carrefoursa.com/arama?q=${encodeURIComponent(productName)}`;
+    await page.goto(searchUrl, { waitUntil: "domcontentloaded" });
+
+    const products = await page.$$eval(".product-card", (items) =>
+      items.slice(0, 5).map((el) => {
+        const title = el.querySelector(".product-name")?.innerText;
+        const price = el.querySelector(".product-price")?.innerText
+          ?.replace(/[^\d,]/g, "")
+          .replace(",", ".");
+        const url = el.querySelector("a")?.href;
+        const rating = el.querySelector(".rating")?.innerText || null;
+        const img = el.querySelector("img")?.src;
+
+        return {
+          title,
+          price: price ? parseFloat(price) : null,
+          rating: rating ? parseFloat(rating) : null,
+          image: img || null,
+          url,
+          storeName: "CarrefourSA",
+        };
+      })
+    );
+
+    results.push(...products.filter((p) => p.price));
+  } catch (err) {
+    console.error("Carrefour scraper hata:", err.message);
+  } finally {
+    await page.close();
+  }
+
+  return results;
+}
+
+module.exports = { scrapeCarrefour };
+
+
+================================================================================
+FILE: C:/Users/ozenc/Desktop/smart-shop\backend\src\scrapers\hepsiburada.js
+================================================================================
+
+async function scrapeHepsiburada(productName, browser) {
+  const page = await browser.newPage();
+  const results = [];
+
+  try {
+    const searchUrl = `https://www.hepsiburada.com/ara?q=${encodeURIComponent(productName)}`;
+    await page.goto(searchUrl, { waitUntil: "domcontentloaded" });
+
+    const products = await page.$$eval(".productListContent-item", (items) =>
+      items.slice(0, 5).map((el) => {
+        const title = el.querySelector(".product-title")?.innerText;
+        const price = el.querySelector(".price-value")?.innerText
+          ?.replace(/[^\d,]/g, "")
+          .replace(",", ".");
+        const url = el.querySelector("a")?.href;
+        const rating = el.querySelector(".rating")?.innerText || null;
+        const img = el.querySelector("img")?.src;
+
+        return {
+          title,
+          price: price ? parseFloat(price) : null,
+          rating: rating ? parseFloat(rating) : null,
+          imgage:img || null,
+          url,
+          storeName: "Hepsiburada",
+        };
+      })
+    );
+
+    results.push(...products.filter((p) => p.price));
+  } catch (err) {
+    console.error("Hepsiburada scraper hata:", err.message);
+  } finally {
+    await page.close();
+  }
+
+  return results;
+}
+
+module.exports = { scrapeHepsiburada };
+
+
+================================================================================
+FILE: C:/Users/ozenc/Desktop/smart-shop\backend\src\scrapers\index.js
+================================================================================
+
+const puppeteer = require("puppeteer");
+const { scrapeTrendyol } = require("./trendyol");
+//const { scrapeMigros } = require("./migros");
+//const { scrapeA101 } = require("./a101");
+//const { scrapeSok } = require("./sok");
+//const { scrapeCarrefour } = require("./carrefour");
+//const { scrapeHepsiburada } = require("./hepsiburada");
+
+async function scrapeAll(productName) {
+  const browser = await puppeteer.launch({ headless: true });
+  let results = [];
+
+  try {
+    // Birisi fail olursa hepsi fail olur diye düşünüyordum ama öyle değilmiş.
+    // Hepsi kendi içinde try-catch yapıyor.
+    // Yani bir site down olsa bile diğerleri çalışmaya devam ediyor.
+    // Bu yüzden hepsini Promise.all ile paralel çalıştırmak mantıklı.
+    // Ancak burada da her bir scraper'ın kendi içinde hata yönetimi yapması önemli.
+    // İçinde trendyol, migros, altında diğerleri
+    const [trendyol] = await Promise.all([
+      scrapeTrendyol(productName, browser),
+      
+    ]);
+
+    results = [...trendyol];
+  } catch (err) {
+    console.error("Scraper error:", err.message);
+  } finally {
+    await browser.close();
+  }
+
+  return results;
+}
+
+module.exports = { scrapeAll };
+
+
+================================================================================
+FILE: C:/Users/ozenc/Desktop/smart-shop\backend\src\scrapers\migros.js
+================================================================================
+
+async function scrapeMigros(productName, browser) {
+  const page = await browser.newPage();
+ 
+  const results = [];
+
+  try {
+    const searchUrl = `https://www.migros.com.tr/arama?q=${encodeURIComponent(productName)}`;
+    await page.goto(searchUrl, { waitUntil: "domcontentloaded" });
+
+    const products = await page.$$eval(".product-card", (items) =>
+      items.slice(0, 5).map((el) => {
+        const title = el.querySelector(".title")?.innerText;
+        const price = el.querySelector(".amount")?.innerText
+          ?.replace(/[^\d,]/g, "")
+          .replace(",", ".");
+        const url = el.querySelector("a")?.href;
+        const rating = el.querySelector(".rating")?.innerText || null;
+        const img = el.querySelector("img")?.src;
+
+        return {
+          title,
+          price: price ? parseFloat(price) : null,
+          rating: rating ? parseFloat(rating) : null,
+          url,
+          image: img || null,
+          storeName: "Migros",
+        };
+      })
+    );
+
+    results.push(...products.filter((p) => p.price));
+  } catch (err) {
+    console.error("Migros scraper hata:", err.message);
+  } finally {
+    await page.close();
+  }
+
+  return results;
+}
+
+module.exports = { scrapeMigros };
+
+
+================================================================================
+FILE: C:/Users/ozenc/Desktop/smart-shop\backend\src\scrapers\sok.js
+================================================================================
+
+async function scrapeSok(productName, browser) {
+  const page = await browser.newPage();
+  
+  const results = [];
+
+  try {
+    const searchUrl = `https://www.sokmarket.com.tr/search?q=${encodeURIComponent(productName)}`;
+    await page.goto(searchUrl, { waitUntil: "domcontentloaded" });
+
+    const products = await page.$$eval(".product-item", (items) =>
+      items.slice(0, 5).map((el) => {
+        const title = el.querySelector(".product-title")?.innerText;
+        const price = el.querySelector(".price")?.innerText
+          ?.replace(/[^\d,]/g, "")
+          .replace(",", ".");
+        const url = el.querySelector("a")?.href;
+        const rating = el.querySelector(".rating")?.innerText || null;
+        const img = el.querySelector("img")?.src;
+
+        return {
+          title,
+          price: price ? parseFloat(price) : null,
+          rating: rating ? parseFloat(rating) : null,
+          url,
+          image: img || null,
+          storeName: "Şok",
+        };
+      })
+    );
+
+    results.push(...products.filter((p) => p.price));
+  } catch (err) {
+    console.error("Şok scraper hata:", err.message);
+  } finally {
+    await page.close();
+  }
+
+  return results;
+}
+
+module.exports = { scrapeSok };
+
+
+================================================================================
+FILE: C:/Users/ozenc/Desktop/smart-shop\backend\src\scrapers\trendyol.js
+================================================================================
+
+async function scrapeTrendyol(productName, browser) {
+  const page = await browser.newPage();
+  const results = [];
+
+  try {
+    const searchUrl = `https://www.trendyol.com/sr?q=${encodeURIComponent(productName)}`;
+    await page.goto(searchUrl, { waitUntil: "domcontentloaded" });
+
+    // Trendyol yeni HTML yapısı
+    const products = await page.$$eval(".prdct-cntnr-wrppr .p-card-wrppr", (items) =>
+      items.slice(0, 5).map((el) => {
+        const title = el.querySelector(".prdct-desc-cntnr-name")?.innerText;
+        const price = el.querySelector(".prc-box-sllng")?.innerText
+          ?.replace(/[^\d,]/g, "")
+          .replace(",", ".");
+        const url = el.querySelector("a")?.href;
+        const rating = el.querySelector(".ratings .rating-score")?.innerText || null;
+        const img = el.querySelector("img")?.src;
+
+        return {
+          title,
+          price: price ? parseFloat(price) : null,
+          rating: rating ? parseFloat(rating) : null,
+          url,
+          image: img || null,
+          storeName: "Trendyol",
+        };
+      })
+    );
+
+    results.push(...products.filter((p) => p.price));
+  } catch (err) {
+    console.error("Trendyol scraper hata:", err.message);
+  } finally {
+    if (!page.isClosed()) await page.close();
+  }
+
+  return results;
+}
+
+module.exports = { scrapeTrendyol };
 
 
 
@@ -774,6 +1223,46 @@ export default ProtectedRoute;
 
 
 ================================================================================
+FILE: C:/Users/ozenc/Desktop/smart-shop\frontend\src\components\ScraperCard.jsx
+================================================================================
+
+import React from "react";
+
+function ScraperCard({ item }) {
+  return (
+    <div className="border rounded shadow p-4 flex flex-col gap-2 bg-white">
+      {item.image && (
+        <img
+          src={item.image}
+          alt={item.title}
+          className="w-full h-40 object-contain mb-2"
+        />
+      )}
+      <h3 className="font-semibold text-lg">{item.title}</h3>
+      <p className="text-xl font-bold text-green-700">
+        {item.price?.toFixed(2)} ₺
+      </p>
+      {item.rating && (
+        <p className="text-sm text-yellow-600">⭐ {item.rating}</p>
+      )}
+      <p className="text-sm text-gray-500">{item.storeName}</p>
+      {item.url && (
+        <a
+          href={item.url}
+          target="_blank"
+          rel="noreferrer"
+          className="text-blue-600 underline text-sm"
+        >
+          Site Sayfası →
+        </a>
+      )}
+    </div>
+  );
+}
+
+export default ScraperCard;
+
+================================================================================
 FILE: C:/Users/ozenc/Desktop/smart-shop\frontend\src\pages\Login.jsx
 ================================================================================
 
@@ -848,10 +1337,10 @@ FILE: C:/Users/ozenc/Desktop/smart-shop\frontend\src\pages\Products.jsx
 
 // frontend/src/pages/Products.jsx
 import React, { useEffect, useState } from "react";
+import ScraperCard from "../components/ScraperCard";
 
 function Products() {
   const [products, setProducts] = useState([]);
-  const [prices, setPrices] = useState([]); // ayrı /prices endpointinden geliyor
   const [loading, setLoading] = useState(true);
 
   // product ekleme formu state'leri
@@ -859,27 +1348,42 @@ function Products() {
   const [newDefaultPrice, setNewDefaultPrice] = useState("");
   const [newDefaultStore, setNewDefaultStore] = useState("");
 
-  // fiyat ekleme state'leri
+  // fiyat ekleme formu state'leri
   const [selectedProductId, setSelectedProductId] = useState("");
   const [storeName, setStoreName] = useState("");
   const [storeUrl, setStoreUrl] = useState("");
   const [storePrice, setStorePrice] = useState("");
 
+  // Scrape sonucu gelen ürünler
+  const [scraped, setScraped] = useState([]);
+
   const token = localStorage.getItem("token");
 
+  // 🔹 Scraper çağrısı
+  const handleScrape = async () => {
+    if (!newName) return;
+    const res = await fetch(
+      `http://localhost:5000/scrape?name=${encodeURIComponent(newName)}`,
+      {
+        headers: { Authorization: `Bearer ${token}` },
+      }
+    );
+    const data = await res.json();
+    setScraped(data);
+    console.log("Scraper result:", data);
+  };
+
+  // 🔹 Ürünleri backend'den çek
   useEffect(() => {
     if (!token) return;
     const fetchData = async () => {
       setLoading(true);
       try {
-        const [resP, resPrices] = await Promise.all([
-          fetch("http://localhost:5000/products", { headers: { Authorization: `Bearer ${token}` } }),
-          fetch("http://localhost:5000/prices", { headers: { Authorization: `Bearer ${token}` } }),
-        ]);
-        const productsData = await resP.json();
-        const pricesData = await resPrices.json();
+        const res = await fetch("http://localhost:5000/products", {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const productsData = await res.json();
         setProducts(productsData);
-        setPrices(pricesData);
       } catch (err) {
         console.error("Hata:", err);
       } finally {
@@ -889,7 +1393,7 @@ function Products() {
     fetchData();
   }, [token]);
 
-  // ürün ekleme
+  // 🔹 Ürün ekleme
   const handleAddProduct = async (e) => {
     e.preventDefault();
     if (!newName) return alert("Ürün adı gerekli.");
@@ -903,14 +1407,15 @@ function Products() {
         },
         body: JSON.stringify({
           name: newName,
-          defaultPrice: newDefaultPrice !== "" ? parseFloat(newDefaultPrice) : null,
+          defaultPrice:
+            newDefaultPrice !== "" ? parseFloat(newDefaultPrice) : null,
           defaultStore: newDefaultStore || null,
         }),
       });
 
       const data = await res.json();
       if (res.ok) {
-        setProducts(prev => [data, ...prev]);
+        setProducts((prev) => [data, ...prev]);
         setNewName("");
         setNewDefaultPrice("");
         setNewDefaultStore("");
@@ -923,10 +1428,11 @@ function Products() {
     }
   };
 
-  // fiyat ekleme (mevcut)
+  // 🔹 Fiyat ekleme
   const handleAddPrice = async (e) => {
     e.preventDefault();
-    if (!selectedProductId || !storeName || !storePrice) return alert("Tüm alanları doldurun.");
+    if (!selectedProductId || !storeName || !storePrice)
+      return alert("Tüm alanları doldurun.");
 
     try {
       const res = await fetch("http://localhost:5000/prices", {
@@ -944,12 +1450,12 @@ function Products() {
       });
       const data = await res.json();
       if (res.ok) {
-        // fiyat eklendi -> fiyat listesini tekrar çek
-        const resPrices = await fetch("http://localhost:5000/prices", {
+        // fiyat eklendi → ürünleri tekrar çek
+        const resProducts = await fetch("http://localhost:5000/products", {
           headers: { Authorization: `Bearer ${token}` },
         });
-        const pricesData = await resPrices.json();
-        setPrices(pricesData);
+        const productsData = await resProducts.json();
+        setProducts(productsData);
 
         setStoreName("");
         setStoreUrl("");
@@ -963,28 +1469,37 @@ function Products() {
     }
   };
 
-  // her ürün için en ucuz fiyat (önce storePrices, yoksa product.defaultPrice)
+  // 🔹 Her ürün için en ucuz fiyat
   const cheapestByProduct = (product) => {
-    const pfs = prices.filter(p => p.product && Number(p.product.id) === Number(product.id));
-    if (pfs.length > 0) {
-      // en düşük fiyat object'ini döndür (fiyat kaynağı: mağaza)
-      const min = pfs.reduce((a, b) => (Number(a.price) < Number(b.price) ? a : b));
-      return { price: Number(min.price), storeName: min.storeName, url: min.url, source: "store" };
+    if (product.StorePrices && product.StorePrices.length > 0) {
+      const min = product.StorePrices.reduce((a, b) =>
+        Number(a.price) < Number(b.price) ? a : b
+      );
+      return {
+        price: Number(min.price),
+        storeName: min.storeName,
+        url: min.url,
+        source: "store",
+      };
     }
-    // storePrices yoksa defaultPrice'a bak
     if (product.defaultPrice != null) {
-      return { price: Number(product.defaultPrice), storeName: product.defaultStore || "Varsayılan", url: null, source: "default" };
+      return {
+        price: Number(product.defaultPrice),
+        storeName: product.defaultStore || "Varsayılan",
+        url: null,
+        source: "default",
+      };
     }
     return null;
   };
 
-  // sepetin en ucuz toplamı (her ürün için en ucuzu seç)
+  // 🔹 Sepetin en ucuz toplamı
   const totalCheapest = () => {
     if (!products.length) return 0;
     let total = 0;
     for (const p of products) {
       const cheapest = cheapestByProduct(p);
-      if (!cheapest) return null; // eksik fiyat
+      if (!cheapest) return null;
       total += cheapest.price;
     }
     return total;
@@ -996,51 +1511,97 @@ function Products() {
     <div className="p-6">
       <h1 className="text-xl font-bold mb-4">Ürünlerim & Fiyatlar</h1>
 
-      {/* Sepet özeti */}
+      {/* 🔹 Sepet özeti */}
       <div className="mb-6">
         <h2 className="font-semibold mb-2">Sepetin En Ucuz Toplamı</h2>
         {products.length === 0 ? (
           <p>Henüz ürün yok.</p>
+        ) : totalCheapest() == null ? (
+          <p>
+            Her ürün için fiyat eklenmemiş. (Eksik fiyatlar için fiyat girin
+            veya ürünlere default fiyat ekleyin)
+          </p>
         ) : (
-          <>
-            {totalCheapest() == null ? (
-              <p>Her ürün için fiyat eklenmemiş. (Eksik fiyatlar için fiyat girin veya ürünlere default fiyat ekleyin)</p>
-            ) : (
-              <p className="text-lg font-bold">{totalCheapest().toFixed(2)} ₺ — (en ucuz kombinasyon)</p>
-            )}
-          </>
+          <p className="text-lg font-bold">
+            {totalCheapest().toFixed(2)} ₺ — (en ucuz kombinasyon)
+          </p>
         )}
       </div>
 
-      {/* Ürün ekleme formu */}
+      {/* 🔹 Ürün ekleme formu */}
       <div className="mb-6 border p-4 rounded">
         <h2 className="font-semibold mb-2">Yeni Ürün Ekle</h2>
         <form onSubmit={handleAddProduct} className="flex flex-col gap-2">
-          <input value={newName} onChange={(e)=>setNewName(e.target.value)} className="border p-2 rounded" placeholder="Ürün adı" required />
-          <input value={newDefaultPrice} onChange={(e)=>setNewDefaultPrice(e.target.value)} type="number" step="0.01" className="border p-2 rounded" placeholder="Varsayılan fiyat (isteğe bağlı)" />
-          <input value={newDefaultStore} onChange={(e)=>setNewDefaultStore(e.target.value)} className="border p-2 rounded" placeholder="Varsayılan mağaza (isteğe bağlı)" />
-          <button className="bg-blue-600 text-white py-2 rounded">Ürünü Ekle</button>
+          <input
+            value={newName}
+            onChange={(e) => setNewName(e.target.value)}
+            className="border p-2 rounded"
+            placeholder="Ürün adı"
+            required
+          />
+          <input
+            value={newDefaultPrice}
+            onChange={(e) => setNewDefaultPrice(e.target.value)}
+            type="number"
+            step="0.01"
+            className="border p-2 rounded"
+            placeholder="Varsayılan fiyat (isteğe bağlı)"
+          />
+          <input
+            value={newDefaultStore}
+            onChange={(e) => setNewDefaultStore(e.target.value)}
+            className="border p-2 rounded"
+            placeholder="Varsayılan mağaza (isteğe bağlı)"
+          />
+          <button className="bg-blue-600 text-white py-2 rounded">
+            Ürünü Ekle
+          </button>
         </form>
+
+        {/* 🔹 Scraper butonu */}
+        <button
+          onClick={handleScrape}
+          className="bg-purple-600 text-white py-2 px-4 rounded mt-3"
+        >
+          Fiyatları Tara
+        </button>
+
+        {/* 🔹 Scraper sonuçları */}
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 mt-4">
+          {scraped.map((item, idx) => (
+            <ScraperCard key={idx} item={item} />
+          ))}
+        </div>
       </div>
 
-      {/* Ürün kartları */}
+      {/* 🔹 Ürün kartları */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-8">
         {products.map((p) => {
           const cheapest = cheapestByProduct(p);
           return (
-            <div key={p.id} className="border p-4 rounded">
+            <div key={p.id} className="border p-4 rounded bg-white shadow">
               <div className="flex justify-between items-center">
                 <div>
                   <h3 className="font-semibold">{p.name}</h3>
                   <p className="text-sm text-gray-600">ID: {p.id}</p>
-                  {p.barcode && <p className="text-xs text-gray-500">Barkod: {p.barcode}</p>}
+                  {p.barcode && (
+                    <p className="text-xs text-gray-500">Barkod: {p.barcode}</p>
+                  )}
                 </div>
                 <div>
                   {cheapest ? (
                     <div className="text-right">
-                      <div className="text-sm">En ucuz: {cheapest.storeName}</div>
-                      <div className="font-bold">{Number(cheapest.price).toFixed(2)} ₺</div>
-                      {cheapest.source === "default" && <div className="text-xs text-gray-500">(varsayılan fiyat)</div>}
+                      <div className="text-sm">
+                        En ucuz: {cheapest.storeName}
+                      </div>
+                      <div className="font-bold">
+                        {Number(cheapest.price).toFixed(2)} ₺
+                      </div>
+                      {cheapest.source === "default" && (
+                        <div className="text-xs text-gray-500">
+                          (varsayılan fiyat)
+                        </div>
+                      )}
                     </div>
                   ) : (
                     <div className="text-sm text-gray-500">Fiyat yok</div>
@@ -1048,18 +1609,42 @@ function Products() {
                 </div>
               </div>
 
+              {/* 🔹 Fiyat listesi */}
               <details className="mt-3">
-                <summary className="text-sm cursor-pointer">Tüm fiyatlar / geçmiş</summary>
+                <summary className="text-sm cursor-pointer">
+                  Tüm fiyatlar / geçmiş
+                </summary>
                 <ul className="mt-2 space-y-2">
-                  {prices.filter(pp => pp.product && Number(pp.product.id) === Number(p.id)).map(pp => (
-                    <li key={pp.id} className="text-sm">
-                      <strong>{pp.storeName}</strong>: {Number(pp.price).toFixed(2)} ₺
-                      {pp.url ? <a className="ml-2 text-blue-600 underline" href={pp.url} target="_blank" rel="noreferrer">link</a> : null}
-                      <div className="text-xs text-gray-500">güncellendi: {new Date(pp.checkedAt).toLocaleString()}</div>
+                  {p.StorePrices && p.StorePrices.length > 0 ? (
+                    p.StorePrices.map((sp) => (
+                      <li
+                        key={sp.id}
+                        className="text-sm flex justify-between items-center"
+                      >
+                        <div>
+                          <strong>{sp.storeName}</strong>:{" "}
+                          {Number(sp.price).toFixed(2)} ₺
+                          {sp.url && (
+                            <a
+                              className="ml-2 text-blue-600 underline"
+                              href={sp.url}
+                              target="_blank"
+                              rel="noreferrer"
+                            >
+                              link
+                            </a>
+                          )}
+                          <div className="text-xs text-gray-500">
+                            güncellendi:{" "}
+                            {new Date(sp.checkedAt).toLocaleString()}
+                          </div>
+                        </div>
+                      </li>
+                    ))
+                  ) : (
+                    <li className="text-sm text-gray-500">
+                      Bu ürüne ait fiyat yok.
                     </li>
-                  ))}
-                  {prices.filter(pp => pp.product && Number(pp.product.id) === Number(p.id)).length === 0 && (
-                    <li className="text-sm text-gray-500">Bu ürüne ait fiyat yok.</li>
                   )}
                 </ul>
               </details>
@@ -1068,18 +1653,48 @@ function Products() {
         })}
       </div>
 
-      {/* Fiyat ekleme formu */}
+      {/* 🔹 Fiyat ekleme formu */}
       <div className="mb-8 border p-4 rounded">
         <h2 className="font-semibold mb-2">Bir ürüne fiyat ekle</h2>
         <form onSubmit={handleAddPrice} className="flex flex-col gap-2">
-          <select value={selectedProductId} onChange={(e)=>setSelectedProductId(e.target.value)} className="border p-2 rounded" required>
+          <select
+            value={selectedProductId}
+            onChange={(e) => setSelectedProductId(e.target.value)}
+            className="border p-2 rounded"
+            required
+          >
             <option value="">Ürün seç</option>
-            {products.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+            {products.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
           </select>
-          <input value={storeName} onChange={e => setStoreName(e.target.value)} placeholder="Market / Mağaza (örn. Migros)" className="border p-2 rounded" required />
-          <input value={storeUrl} onChange={e => setStoreUrl(e.target.value)} placeholder="Ürün sayfası (isteğe bağlı)" className="border p-2 rounded" />
-          <input value={storePrice} onChange={e => setStorePrice(e.target.value)} type="number" step="0.01" placeholder="Fiyat" className="border p-2 rounded" required />
-          <button className="bg-blue-600 text-white py-2 rounded">Fiyatı Ekle</button>
+          <input
+            value={storeName}
+            onChange={(e) => setStoreName(e.target.value)}
+            placeholder="Market / Mağaza (örn. Migros)"
+            className="border p-2 rounded"
+            required
+          />
+          <input
+            value={storeUrl}
+            onChange={(e) => setStoreUrl(e.target.value)}
+            placeholder="Ürün sayfası (isteğe bağlı)"
+            className="border p-2 rounded"
+          />
+          <input
+            value={storePrice}
+            onChange={(e) => setStorePrice(e.target.value)}
+            type="number"
+            step="0.01"
+            placeholder="Fiyat"
+            className="border p-2 rounded"
+            required
+          />
+          <button className="bg-blue-600 text-white py-2 rounded">
+            Fiyatı Ekle
+          </button>
         </form>
       </div>
     </div>
